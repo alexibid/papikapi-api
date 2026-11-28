@@ -1,3 +1,10 @@
+## 0.1.3 (2026-11-28)
+
+### 🐛 Bug Fixes
+
+- **papikapi-api:** allow patched form-data 2.5.6 legacy resolution in lockfile invariant (580be56)
+- **papikapi-api:** store assembly plans in the database instead of json files (5e52df2)
+
 ## 0.1.2 (2026-11-20)
 
 ### 🐛 Bug Fixes
