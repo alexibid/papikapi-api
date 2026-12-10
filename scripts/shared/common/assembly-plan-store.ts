@@ -41,19 +41,22 @@ export class AssemblyPlanStore {
     ).run(modelId, modelId, assemblyPlan, now, now);
   }
 
-  public static has(modelId: string): boolean {
+  public static get(modelId: string): string | null {
     const db = PapikapiDatabase.connection();
     if (!this.hasAssemblyPlanColumn(this.modelColumns(db))) {
-      return false;
+      return null;
     }
     const row: unknown = db
       .prepare('SELECT assembly_plan FROM models WHERE id = ?')
       .get(modelId);
-    return (
-      isAssemblyPlanRow(row) &&
-      typeof row.assembly_plan === 'string' &&
-      row.assembly_plan.trim().length > 0
-    );
+    if (!isAssemblyPlanRow(row) || typeof row.assembly_plan !== 'string') {
+      return null;
+    }
+    return row.assembly_plan.trim().length > 0 ? row.assembly_plan : null;
+  }
+
+  public static has(modelId: string): boolean {
+    return this.get(modelId) !== null;
   }
 
   private static ensureAssemblyPlanColumn(db: Database.Database): void {

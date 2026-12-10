@@ -1,12 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { CatalogueModelEntry } from './interfaces/index.js';
+import { AssemblyPlanStore } from './assembly-plan-store.js';
 import { CatalogueManager } from './catalogue-manager.js';
 import { WorkspacePaths } from './workspace-paths.js';
 
-const SITE_FILES: readonly string[] = ['assembly.json', 'model.glb', 'art.jpeg'];
+const ASSEMBLY_FILE = 'assembly.json';
+const SITE_FILES: readonly string[] = [
+  ASSEMBLY_FILE,
+  'model.glb',
+  'art.jpeg',
+  'preview-three-quarter.webp',
+];
 const PDF_FILE = 'sheets.pdf';
 const REQUIRED_FILE = 'model.glb';
 const INDEX_FILE = 'index.json';
@@ -116,10 +123,23 @@ export class FigurePublisher {
   private static stageModel(modelId: string, siteDir: string): readonly string[] {
     const source = WorkspacePaths.modelPath(modelId);
     if (!existsSync(join(source, REQUIRED_FILE))) return [];
-    mkdirSync(join(siteDir, modelId), { recursive: true });
-    return SITE_FILES.filter((file) => existsSync(join(source, file)))
-      .filter((file) => FigurePublisher.copyIfChanged(join(source, file), join(siteDir, modelId, file)))
+    const targetDir = join(siteDir, modelId);
+    mkdirSync(targetDir, { recursive: true });
+    const staged = SITE_FILES.filter((file) => existsSync(join(source, file)))
+      .filter((file) => FigurePublisher.copyIfChanged(join(source, file), join(targetDir, file)))
       .map((file) => `${modelId}/${file}`);
+    if (!existsSync(join(source, ASSEMBLY_FILE))) {
+      const assemblyPlan = AssemblyPlanStore.get(modelId);
+      const targetAssembly = join(targetDir, ASSEMBLY_FILE);
+      if (
+        assemblyPlan !== null &&
+        (!existsSync(targetAssembly) || readFileSync(targetAssembly, 'utf8') !== assemblyPlan)
+      ) {
+        writeFileSync(targetAssembly, assemblyPlan, 'utf8');
+        staged.push(`${modelId}/${ASSEMBLY_FILE}`);
+      }
+    }
+    return staged;
   }
 
   private static copyPdf(modelId: string, driveDir: string): readonly string[] {
@@ -149,7 +169,7 @@ export class FigurePublisher {
     const staged = FigurePublisher.stagedIds(siteDir);
     const entries = CatalogueManager.sync()
       .filter((entry) => staged.has(entry.id))
-      .map((entry) => FigurePublisher.entryOf(entry, driveDir));
+      .map((entry) => FigurePublisher.entryOf(entry, siteDir, driveDir));
     writeFileSync(join(siteDir, INDEX_FILE), `${JSON.stringify(entries, null, 1)}\n`, 'utf8');
     return { indexed: entries.length, awaitingSync: FigurePublisher.countAwaiting(entries) };
   }
@@ -162,11 +182,15 @@ export class FigurePublisher {
     );
   }
 
-  private static entryOf(entry: CatalogueModelEntry, driveDir: string | null): PublishedEntry {
-    const source = WorkspacePaths.modelPath(entry.id);
+  private static entryOf(
+    entry: CatalogueModelEntry,
+    siteDir: string,
+    driveDir: string | null,
+  ): PublishedEntry {
+    const stagedDir = join(siteDir, entry.id);
     const files = Object.fromEntries(
-      SITE_FILES.filter((file) => existsSync(join(source, file))).map((file) => {
-        const stats = statSync(join(source, file));
+      SITE_FILES.filter((file) => existsSync(join(stagedDir, file))).map((file) => {
+        const stats = statSync(join(stagedDir, file));
         return [file, { rev: `${stats.size}-${Math.floor(stats.mtimeMs)}` }] as const;
       }),
     );
