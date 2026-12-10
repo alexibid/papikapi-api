@@ -1,3 +1,9 @@
+## 0.1.4 (2026-12-10)
+
+### 🐛 Bug Fixes
+
+- **papikapi-api:** export assembly plans and previews when publishing figures (a4ebb6a)
+
 ## 0.1.3 (2026-11-28)
 
 ### 🐛 Bug Fixes
