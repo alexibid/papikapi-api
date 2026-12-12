@@ -4,9 +4,15 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
 import { ApiConfigService } from './config/config.service.js';
+import { validateEnv } from './config/env.validation.js';
 
 async function bootstrap() {
+  if (process.env['NODE_ENV'] !== 'test') {
+    validateEnv();
+  }
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.useBodyParser('json', { limit: '50mb' });
+  app.useBodyParser('urlencoded', { limit: '50mb', extended: true });
   app.enableCors();
 
   const configService = app.get(ApiConfigService);
@@ -23,6 +29,8 @@ async function bootstrap() {
     .addTag('models')
     .addTag('generator')
     .addTag('manifests')
+    .addTag('credits')
+    .addBearerAuth()
     .build();
 
   const document = SwaggerModule.createDocument(app, config);

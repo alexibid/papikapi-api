@@ -1,4 +1,8 @@
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { DRIZZLE_DB } from '../database/database.provider.js';
@@ -88,7 +92,10 @@ export class PipelineService implements OnModuleInit {
     }
 
     if (!row) {
-      throw new Error(`Pipeline configuration not found in database (version: ${requestedVersion ?? 'active'})`);
+      if (!requestedVersion) {
+        return this.loadFixtureConfig();
+      }
+      throw new Error(`Pipeline configuration not found in database (version: ${requestedVersion})`);
     }
 
     try {
@@ -97,6 +104,61 @@ export class PipelineService implements OnModuleInit {
       return this.config;
     } catch (err) {
       throw new Error(`Failed to parse pipeline config from database: ${(err as Error).message}`);
+    }
+  }
+
+  private loadFixtureConfig(): PipelineConfig {
+    const fixturePath = this.resolveFixturePath();
+    const raw = readFileSync(fixturePath, 'utf8');
+    const parsed = JSON.parse(raw) as PipelineConfig;
+    this.seedFixtureConfig(raw);
+    this.config = parsed;
+    this.currentVersionId = 'fixture-v1';
+    return this.config;
+  }
+
+  private resolveFixturePath(): string {
+    const relative = 'scripts/shared/testing/fixtures/pipeline-config.json';
+    const here = dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+      resolve(here, '../..', relative),
+      join(process.cwd(), relative),
+      join(process.cwd(), 'apps/papikapi-api', relative),
+    ];
+    const found = candidates.find((candidate) => existsSync(candidate));
+    if (!found) {
+      throw new Error(`Pipeline fixture configuration not found. Tried: ${candidates.join(', ')}`);
+    }
+    return found;
+  }
+
+  private seedFixtureConfig(raw: string): void {
+    try {
+      const now = new Date().toISOString();
+      const checksum = createHash('sha256').update(raw).digest('hex');
+      this.db
+        .insert(schema.pipelineVersionsTable)
+        .values({
+          id: 'fixture-v1',
+          versionNumber: 1,
+          isActive: 1,
+          description: 'Default fixture pipeline configuration',
+          config: raw,
+          checksum,
+          createdAt: now,
+        })
+        .onConflictDoNothing()
+        .run();
+      this.db
+        .insert(schema.systemSettingsTable)
+        .values({
+          key: 'active_pipeline_version',
+          value: 'fixture-v1',
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
+        .run();
+    } catch {
     }
   }
 

@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { AuthModule } from './auth/auth.module.js';
 import { ConfigModule } from './config/config.module.js';
+import { CreditsModule } from './credits/credits.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { BehaviourModule } from './behaviour/behaviour.module.js';
 import { GeneratorModule } from './generator/generator.module.js';
@@ -13,6 +15,8 @@ import { PipelineModule } from './pipeline/pipeline.module.js';
   imports: [
     ConfigModule,
     DatabaseModule,
+    AuthModule,
+    CreditsModule,
     BehaviourModule,
     PipelineModule,
     ModelsModule,

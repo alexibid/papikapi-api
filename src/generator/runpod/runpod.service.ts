@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  GatewayTimeoutException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -65,21 +70,29 @@ export class RunPodService {
     const startTime = Date.now();
     this.logger.log(`Submitting job to RunPod endpoint ${cleanEndpoint}...`);
 
-    const initialResponse = await fetch(runUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+    const initialResponse = await this.fetchWithTimeout(
+      runUrl,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({ input }),
       },
-      body: JSON.stringify({ input }),
-    });
+      timeout,
+    );
 
     if (!initialResponse.ok) {
       const errText = await initialResponse.text().catch(() => 'Unknown network error');
-      throw new Error(`RunPod error (${initialResponse.status}): ${errText}`);
+      throw new BadGatewayException(`RunPod error (${initialResponse.status}): ${errText}`);
     }
 
     const initialData = (await initialResponse.json()) as { id: string; status: string; output?: TOutput; error?: string };
+
+    if (initialData.status === 'FAILED') {
+      throw new BadGatewayException(`RunPod job ${initialData.id} failed: ${initialData.error || 'Unknown worker error'}`);
+    }
 
     if (initialData.status === 'COMPLETED' && initialData.output !== undefined) {
       const duration = Math.round(((Date.now() - startTime) / 1000) * 100) / 100;
@@ -97,17 +110,24 @@ export class RunPodService {
     const statusUrl = `https://api.runpod.ai/v2/${cleanEndpoint}/status/${jobId}`;
 
     while (Date.now() - startTime < timeout) {
-      await new Promise((resolve) => setTimeout(resolve, pollInterval));
+      const remainingMs = timeout - (Date.now() - startTime);
+      await new Promise((resolve) => setTimeout(resolve, Math.min(pollInterval, remainingMs)));
 
-      const pollRes = await fetch(statusUrl, {
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+      const pollTimeout = Math.max(1, timeout - (Date.now() - startTime));
+      const pollRes = await this.fetchWithTimeout(
+        statusUrl,
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
         },
-      });
+        pollTimeout,
+      );
 
       if (!pollRes.ok) {
-        continue;
+        const errText = await pollRes.text().catch(() => 'Unknown network error');
+        throw new BadGatewayException(`RunPod status error (${pollRes.status}): ${errText}`);
       }
 
       const pollData = (await pollRes.json()) as { status: string; output?: TOutput; error?: string };
@@ -123,10 +143,29 @@ export class RunPodService {
       }
 
       if (pollData.status === 'FAILED') {
-        throw new Error(`RunPod job ${jobId} failed: ${pollData.error || 'Unknown worker error'}`);
+        throw new BadGatewayException(`RunPod job ${jobId} failed: ${pollData.error || 'Unknown worker error'}`);
       }
     }
 
-    throw new Error(`RunPod job ${jobId} timed out after ${timeout / 1000}s`);
+    throw new GatewayTimeoutException(`RunPod job ${jobId} timed out after ${timeout / 1000}s`);
+  }
+
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+    timeoutMs: number,
+  ): Promise<Response> {
+    try {
+      return await fetch(url, {
+        ...init,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err: unknown) {
+      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+        throw new GatewayTimeoutException(`RunPod request timed out after ${timeoutMs}ms`);
+      }
+      const message = err instanceof Error ? err.message : 'Unknown network error';
+      throw new BadGatewayException(`RunPod network error: ${message}`);
+    }
   }
 }

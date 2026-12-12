@@ -48,6 +48,64 @@ export class ApiConfigService {
     return join(this._resourcesDir, 'papikapi.db');
   }
 
+  get postgresUrl(): string | undefined {
+    const url =
+      process.env['DATABASE_URL']?.trim() ||
+      process.env['PAPIKAPI_POSTGRES_URL']?.trim();
+    return url && url.length > 0 ? url : undefined;
+  }
+
+  get googleClientIds(): readonly string[] {
+    const raw =
+      process.env['GOOGLE_CLIENT_IDS']?.trim() ||
+      process.env['GOOGLE_CLIENT_ID']?.trim() ||
+      '';
+    return raw
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+  }
+
+  get googlePlayServiceAccountJson(): string | undefined {
+    const raw = process.env['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON']?.trim();
+    return raw && raw.length > 0 ? raw : undefined;
+  }
+
+  get googlePlayPackageName(): string | undefined {
+    const raw = process.env['GOOGLE_PLAY_PACKAGE_NAME']?.trim();
+    return raw && raw.length > 0 ? raw : undefined;
+  }
+
+  get googlePlayProductCredits(): Readonly<Record<string, number>> {
+    return this.parseProductCredits(process.env['GOOGLE_PLAY_PRODUCT_CREDITS']);
+  }
+
+  private parseProductCredits(
+    raw: string | undefined,
+  ): Readonly<Record<string, number>> {
+    const trimmed = raw?.trim();
+    if (!trimmed) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new Error('GOOGLE_PLAY_PRODUCT_CREDITS must be a JSON object.');
+    }
+    const result: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      const productId = key.trim();
+      if (
+        productId.length > 0 &&
+        typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value > 0
+      ) {
+        result[productId] = value;
+      }
+    }
+    return result;
+  }
+
   modelDir(name: string): string {
     return join(this._modelsDir, this.cleanName(name));
   }
