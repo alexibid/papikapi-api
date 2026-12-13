@@ -1,3 +1,9 @@
+## 0.1.5 (2026-12-13)
+
+### 🚀 Features
+
+- **papikapi-api:** add google sign-in guard, credits and postgres storage (8efd3c2)
+
 ## 0.1.4 (2026-12-10)
 
 ### 🐛 Bug Fixes
