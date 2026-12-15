@@ -1,6 +1,6 @@
 {
   "name": "papikapi-api",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Papikapi API - Generative 3D Papercraft Service",
   "private": true,
   "type": "module",
